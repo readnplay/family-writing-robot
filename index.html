@@ -82,6 +82,10 @@ nav.bottom button.on{color:var(--accent)}
 @keyframes bob{50%{transform:translateY(-8px)}}
 .toggle{display:flex;align-items:center;gap:10px;background:var(--soft);padding:10px 12px;border-radius:12px;cursor:pointer}
 .toggle input{width:22px;height:22px}
+.srcbox{background:#eef6ff;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
+.sug{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0;background:#fffdf9}
+.sug.on{border-color:var(--accent)}
+.sug h3{margin:0 0 4px;font-size:18px}
 .shelf{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .pm{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;padding:2px 9px;border-radius:999px;background:#f7f1e8;color:var(--sub);border:1px solid var(--line);white-space:nowrap}
 .pm.win{background:#fff4cc;border-color:#f5b301;color:#7a5a00}
@@ -435,6 +439,7 @@ function viewInterview() {
     <textarea id="wishTopic" placeholder="예: 내가 하고 싶은 음식점, 내가 키우고 싶은 동물, 우리 반 자랑">${esc(req.text || "")}</textarea>
     <p class="small muted" style="margin:6px 0 0">${req.text ? `<b class="p-${esc(req.by)}">${esc(req.by)}</b>가 고른 주제예요.` : `적으면 지금 고른 사람(<b class="p-${p}">${p}</b>)의 주제로 기억해요.`}</p>
   </div>
+  ${sourceCard(s)}
   <div class="card">
     <h2>🎤 오늘의 인터뷰</h2>
     <p class="small muted">먼저 누가 답하는지 이름을 고르세요. 모든 질문에 답하지 않아도 돼요. 고른 답을 다시 누르면 취소돼요.</p>
@@ -450,6 +455,34 @@ function viewInterview() {
     <button class="block" id="makeTopic" ${doneCount || (req.text || "").trim() ? "" : "disabled"}>🤖 또박이, 주제 정해 줘!</button>
   </div>`;
 }
+/* 기사·책 사진으로 주제 찾기 */
+function sourceCard(s) {
+  const pics = S.srcPending || []; const g = s.suggest;
+  return `<div class="card">
+    <h2>📰 기사·책 사진으로 주제 찾기</h2>
+    <p class="small muted">재미있게 읽은 기사나 책 한 쪽을 찍어 올리면, 또박이가 읽고 쓰기 좋은 주제 3개를 골라 줘요. (최대 3장)</p>
+    <div class="row"><button class="ghost" id="srcCam">📸 사진 찍기</button><button class="ghost" id="srcGal">🖼️ 앨범에서 고르기</button></div>
+    <input type="file" id="srcCamIn" accept="image/*" capture="environment" hidden>
+    <input type="file" id="srcGalIn" accept="image/*" multiple hidden>
+    ${pics.length ? `<div class="thumbs">${pics.map((src, i) => `<img src="${src}" alt="${i + 1}번째 사진">`).join("")}</div>
+      <div class="row"><button class="line" id="srcClear">사진 지우기</button><button id="srcAnalyze">📖 이 글로 주제 추천해 줘!</button></div>` : ""}
+    ${g ? (g.readable === false ? `<div class="err">사진 속 글을 읽기 어려웠어요. 글자가 크고 밝게 나오도록 다시 찍어 주세요.</div>` : `
+      <div class="srcbox">📰 <b>${esc(g.source_title || "읽은 글")}</b>${g.source_kind ? ` <span class="small muted">(${esc(g.source_kind)})</span>` : ""}
+        <div class="small" style="margin-top:4px">${esc(g.summary)}</div>
+        ${(g.keywords || []).length ? `<div style="margin-top:6px">${g.keywords.map((k) => `<span class="chip">${esc(k)}</span>`).join("")}</div>` : ""}</div>
+      <p class="small" style="margin:10px 0 4px"><b>또박이의 추천 주제</b> · 마음에 드는 것을 골라요</p>
+      ${(g.suggestions || []).map((x, i) => `<div class="sug ${s.sourcePick === x.title ? "on" : ""}">
+        <h3>${esc(x.emoji || "✏️")} ${esc(x.title)} <span class="chip">${esc(x.genre || "")}</span></h3>
+        <div class="small">${esc(x.hook || "")}</div>
+        <div class="small muted" style="margin-top:4px">❓ ${esc(x.question || "")}</div>
+        <button class="block" style="margin-top:8px" data-sug="${i}">이 주제로 할래요!</button></div>`).join("")}`) : ""}
+  </div>`;
+}
+async function addSrcPics(files) {
+  S.srcPending = S.srcPending || [];
+  for (const f of files) { if (S.srcPending.length >= 3) break; S.srcPending.push(await shrink(f)); }
+  render();
+}
 function collectAnswers() {
   const s = S.session; const p = S.tab; s.answers[p] = s.answers[p] || {};
   document.querySelectorAll("textarea[data-ans]").forEach((t) => { s.answers[p][t.dataset.ans] = t.value; });
@@ -464,6 +497,7 @@ function topicCard(t) {
     <p>${esc(t.situation)}</p>
     <div class="starter">🧒 밍에게: ${esc(t.kid_explain)}</div>
     ${t.genre ? `<p class="small"><span class="chip">글의 갈래: ${esc(t.genre)}</span>${t.requested ? `<span class="chip done">✏️ ${esc(t.requested.by)}가 고른 주제</span>` : ""}</p>` : ""}
+    ${t.source ? `<div class="srcbox">📰 함께 읽은 글: <b>${esc(t.source.title || "")}</b><div class="small" style="margin-top:4px">${esc(t.source.summary || "")}</div></div>` : ""}
     <p class="small muted">💡 ${esc(t.from_answers)}</p>
     ${t.words?.length ? `<p class="small">쓰면 좋은 낱말: ${t.words.map((w) => `<span class="chip">${esc(w)}</span>`).join("")}</p>` : ""}
     <div class="badge-wrap" style="margin-top:8px">${badgeSVG(t.badge, null, 92)}<div><div class="small muted">오늘의 배지 · 🥇 금메달만 받아요</div><div class="jua" style="font-size:21px">${esc(t.badge?.name)}</div><div class="small">“${esc(t.badge?.motto)}”</div></div></div>
@@ -745,6 +779,8 @@ function viewHelp() {
     <p class="small">짜임 25 · 내용 25 · 문단·문장 20 · 맞춤법 15 · 글씨 15<br>밍은 초등 3~4학년 기준, 펄과 울은 어른 기준으로 각자 채점해서 순위를 정해요.</p>
     <h3>쓰고 싶은 주제가 있을 때</h3>
     <p class="small">인터뷰 맨 위 칸에 쓰고 싶은 주제를 적으면, 또박이가 그 주제를 그대로 살려서 우리 글의 틀(서론·본론·본론·결론)에 맞게 다듬어 줘요. 주제에 따라 의견 글, 계획·상상 글, 소개 글, 경험 글로 짜임이 조금씩 달라지고, 초보 모드 안내와 첨삭도 그 짜임에 맞춰져요.</p>
+    <h3>기사·책 사진으로 주제 찾기</h3>
+    <p class="small">재미있게 읽은 기사나 책 한 쪽을 사진으로 올리면, 또박이가 글을 읽고 쉬운 말로 요약한 뒤 재미있는 주제 3개를 추천해요. 하나를 고르면 그 글을 바탕으로 오늘의 주제와 안내가 만들어지고, 첨삭할 때도 읽은 글과 내 생각을 잘 이었는지 봐 줘요.</p>
     <h3>메달과 배지</h3>
     <p class="small">글 점수 순서대로 🥇 금메달, 🥈 은메달, 🥉 동메달을 받아요. 그날 주제에 맞춘 하나뿐인 배지는 🥇 금메달을 딴 사람만 받아요.</p>
     <h3>시즌 규칙</h3>
@@ -849,7 +885,8 @@ document.addEventListener("click", async (ev) => {
       if (w) s.request = w.value.trim() ? { by: (s.request && s.request.text ? s.request.by : S.tab), text: w.value.trim() } : null;
       const requested = s.request?.text ? { by: s.request.by, text: s.request.text } : null;
       const recentBadges = (await store.list()).filter((x) => x.topic?.badge).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6).map((x) => ({ shape: x.topic.badge.shape, pattern: x.topic.badge.pattern }));
-      s.topic = await api("/api/ai", { task: "topic", answers, recentTopics: recent, date: s.date, requested, recentBadges });
+      const source = s.source && s.request?.text === s.sourcePick ? s.source : null;
+      s.topic = await api("/api/ai", { task: "topic", answers, recentTopics: recent, date: s.date, requested, recentBadges, source });
       s.status = "writing"; await store.save(s);
     }, "🤔");
   }
@@ -857,6 +894,26 @@ document.addEventListener("click", async (ev) => {
     const m = $("#memoIn"); const p = S.tab;
     if (m) { const key = `fwr_memo_${S.session.id}_${p}`; const memo = ls.get(key, {}); memo[m.dataset.memo] = m.value; ls.set(key, memo); }
     S.bstep = S.bstep || {}; S.bstep[p] = Number(t.dataset.bstep); return render();
+  }
+  if (t.id === "srcCam") return $("#srcCamIn").click();
+  if (t.id === "srcGal") return $("#srcGalIn").click();
+  if (t.id === "srcClear") { S.srcPending = []; return render(); }
+  if (t.id === "srcAnalyze") {
+    collectAnswers(); const s = S.session;
+    return busy("또박이가 글을 읽고 재미있는 주제를 찾는 중…", async () => {
+      const recent = (await store.list()).filter((x) => x.topic).sort((a, b) => b.createdAt - a.createdAt).slice(0, 10).map((x) => x.topic.title);
+      s.suggest = await api("/api/ai", { task: "suggest", images: S.srcPending, recentTopics: recent });
+      S.srcPending = []; await store.save(s);
+    }, "📖");
+  }
+  if (t.dataset.sug !== undefined) {
+    collectAnswers(); const s = S.session; const x = s.suggest?.suggestions?.[Number(t.dataset.sug)];
+    if (!x) return;
+    s.request = { by: S.tab, text: x.title }; s.sourcePick = x.title;
+    s.source = { title: s.suggest.source_title || "", summary: s.suggest.summary || "", kind: s.suggest.source_kind || "" };
+    await store.save(s); await render();
+    const b = document.getElementById("makeTopic"); if (b) b.click();
+    return;
   }
   if (t.id === "camBtn") return $("#camIn").click();
   if (t.id === "galBtn") return $("#galIn").click();
@@ -963,6 +1020,7 @@ function archiveCard(s) {
 }
 document.addEventListener("change", (ev) => {
   if (ev.target.id === "beginner") { ls.set("fwr_beginner_" + S.tab, ev.target.checked); render(); }
+  if (ev.target.id === "srcCamIn" || ev.target.id === "srcGalIn") { const fs = [...ev.target.files]; ev.target.value = ""; addSrcPics(fs).catch((e) => { setErr(e.message); render(); }); }
   if (ev.target.id === "camIn" || ev.target.id === "galIn") { const fs = [...ev.target.files]; ev.target.value = ""; addPics(fs).catch((e) => { setErr(e.message); render(); }); }
 });
 document.addEventListener("input", (ev) => {

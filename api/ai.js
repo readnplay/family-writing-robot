@@ -59,11 +59,50 @@ const GENRES = `글의 갈래와 4문단 짜임 (모두 우리 가족의 틀 "�
 5. 경험 글: 서론(언제·어디서·누구와) · 본론①(있었던 일을 차례대로) · 본론②(그때의 마음과 생각, 까닭) · 결론(깨달은 점과 앞으로)
 어느 갈래든 본론에는 반드시 "왜냐하면"으로 이유를 붙일 자리가 있어야 한다(3~4학년 성취기준: 의견과 그렇게 생각한 이유).`;
 
-async function makeTopic({ answers, recentTopics, date, requested, recentBadges }) {
+/* 기사·책 사진을 읽고 흥미 위주의 글쓰기 주제 3개 추천 */
+async function suggestTopics({ images, recentTopics }) {
+  const system = `${TEACHER}
+
+지금 할 일: 가족이 찍어 올린 신문 기사나 책의 한 부분을 읽고, 그 글에서 출발하는 "재미있는 글쓰기 주제" 3개를 추천합니다.
+- 밍(초3)이 글쓰기에 흥미를 붙여 가는 중입니다. "써 보고 싶다!"는 마음이 드는, 호기심과 상상을 자극하는 주제를 고르세요.
+- 3개는 서로 다른 갈래로 하고, 그중 하나는 꼭 계획·상상 글로 하세요(예: "내가 ○○라면", "○○를 만든다면").
+- 주제는 읽은 글의 내용과 분명히 이어져야 하고, 세 사람(엄마, 아빠, 밍)이 모두 쓸 수 있어야 합니다.
+- 무겁거나 무서운 내용(사고, 범죄, 전쟁 등)이 나오면 아이에게 맞게 밝고 안전한 쪽으로 주제를 잡으세요.
+- 저작권을 지키기 위해 원문을 길게 옮기지 말고, 요약은 밍이 읽을 수 있는 쉬운 말로 3~4문장만 쓰세요.
+- 사진에서 글을 거의 읽을 수 없으면 readable을 false로 하고 suggestions는 빈 배열로 두세요.
+
+${GENRES}
+
+반드시 아래 JSON 하나만 출력하세요. 다른 말은 쓰지 마세요.
+{
+  "readable": true,
+  "source_kind": "기사|책|기타",
+  "source_title": "글의 제목이나 짧은 이름",
+  "summary": "밍이 읽을 수 있는 쉬운 요약 3~4문장",
+  "keywords": ["핵심 낱말 3~5개"],
+  "suggestions": [
+    { "title": "주제 이름", "genre": "갈래 이름", "hook": "이 주제가 왜 재미있는지 밍에게 건네는 한 문장", "question": "글쓰기 질문 한 문장", "emoji": "이모지 1개" }
+  ]
+}`;
+  const content = [];
+  for (const img of (images || []).slice(0, 3)) {
+    const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(img);
+    if (m) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
+  }
+  if (!content.length) throw new Error("사진이 없어요.");
+  content.push({ type: "text", text: `사진 ${content.length}장은 한 글의 이어지는 부분입니다.\n최근 주제(겹치지 않게): ${(recentTopics || []).join(" / ") || "없음"}` });
+  const r = await ask({ system, content, effort: "low" });
+  r.suggestions = (r.suggestions || []).slice(0, 3);
+  return r;
+}
+
+async function makeTopic({ answers, recentTopics, date, requested, recentBadges, source }) {
   const req = requested && requested.text ? requested : null;
+  const src = source && source.summary ? source : null;
   const system = `${TEACHER}
 
 지금 할 일: 세 사람이 같은 주제로 쓸 "오늘의 글쓰기 주제"를 하나 정하고, 그 주제에 맞는 4문단 짜임과 문단별 안내를 만듭니다.
+${src ? `- 오늘 주제는 가족이 함께 읽은 글(${src.title || "기사·책"})에서 나왔습니다. situation과 kid_explain에 그 글의 내용을 쉬운 말로 녹이고, 문단별 질문에도 읽은 글을 떠올리게 하는 질문을 넣으세요. from_answers에는 어떤 글에서 왔는지 쓰세요.` : ""}
 ${req ? `- 오늘은 ${req.by}가 직접 쓰고 싶은 주제를 골랐습니다. 이 주제가 가장 중요합니다.
   · 고른 주제의 대상과 내용을 바꾸거나 다른 주제로 바꾸지 마세요. 주제 이름에 그 낱말이 그대로 들어가게 하세요.
   · 그 주제에 가장 잘 맞는 갈래를 아래에서 고르고, 우리 가족의 4문단 틀 안에서 쓸 수 있도록 글쓰기 질문을 다듬으세요.
@@ -102,6 +141,9 @@ parts에는 고른 갈래의 4문단을 순서대로 key "p1"~"p4"로 넣으세�
 최근 배지(모양·무늬가 겹치지 않게): ${(recentBadges || []).map((b) => `${b.shape || "circle"}/${b.pattern || "none"}`).join(", ") || "없음"}
 ${req ? `
 ${req.by}가 쓰고 싶은 주제: "${String(req.text).slice(0, 200)}"
+` : ""}${src ? `
+함께 읽은 글: ${String(src.title || "").slice(0, 100)}
+글 요약: ${String(src.summary).slice(0, 800)}
 ` : ""}
 가족 인터뷰 답변:
 ${JSON.stringify(answers || {}, null, 2)}`;
@@ -109,6 +151,7 @@ ${JSON.stringify(answers || {}, null, 2)}`;
   if (!Array.isArray(t.parts) || t.parts.length !== 4) delete t.parts;
   else t.parts = t.parts.map((x, i) => ({ ...x, key: "p" + (i + 1) }));
   if (req) t.requested = { by: req.by, text: String(req.text).slice(0, 200) };
+  if (src) t.source = { title: String(src.title || "").slice(0, 100), summary: String(src.summary).slice(0, 800), kind: src.kind || "" };
   return t;
 }
 
@@ -171,7 +214,7 @@ ${parts.map((x) => `- ${x.key} ${x.label}: ${x.adult || x.child}`).join("\n")}` 
 글쓰기 질문: ${topic.question}
 ${shape}
 지난번 미션: ${prevMission ? String(prevMission).slice(0, 300) : "없음"}
-사진 ${content.length}장은 순서대로 이어지는 한 편의 글입니다.`,
+${topic.source && topic.source.summary ? `주제의 바탕이 된 글(${String(topic.source.title || "").slice(0, 100)}): ${String(topic.source.summary).slice(0, 600)}\n읽은 글의 내용을 자기 생각과 잘 이어 썼으면 칭찬하고, 글을 그대로 옮겨 적기만 했으면 자기 생각을 더하도록 첨삭하세요.\n` : ""}사진 ${content.length}장은 순서대로 이어지는 한 편의 글입니다.`,
   });
   const result = await ask({ system, content, effort: "medium" });
   const s = result.scores || {};
@@ -194,6 +237,7 @@ export default async function handler(req, res) {
   const { task } = req.body || {};
   try {
     if (task === "topic") return res.json(await makeTopic(req.body));
+    if (task === "suggest") return res.json(await suggestTopics(req.body));
     if (task === "judge") return res.json(await judge(req.body));
     return res.status(400).json({ error: "알 수 없는 task" });
   } catch (e) {
